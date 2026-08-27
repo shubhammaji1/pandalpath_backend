@@ -1,0 +1,88 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum CrowdLevel {
+  LOW
+  MODERATE
+  HIGH
+  VERY_HIGH
+}
+
+enum BudgetTier {
+  COMMUNITY
+  MID
+  THEME // big-budget "theme pujas"
+  HERITAGE
+}
+
+model Pandal {
+  id          String   @id @default(cuid())
+  name        String
+  area        String        // e.g. "Shyambazar", "Salt Lake"
+  zone        String        // "North Kolkata" / "South Kolkata" / "Central" etc. — coarse filter
+  theme       String?       // short theme description, e.g. "Handloom heritage"
+  artisan     String?       // famous decorator/artist name, if known
+  budgetTier  BudgetTier    @default(COMMUNITY)
+  description String?
+  latitude    Float
+  longitude   Float
+  openTime    String?       // "06:00" - anjali/darshan hours, stored as string for flexibility
+  closeTime   String?
+  photos      Photo[]
+  crowdReports CrowdReport[]
+  routeStops   RouteStop[]
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  @@index([zone])
+  @@index([budgetTier])
+}
+
+model Photo {
+  id        String   @id @default(cuid())
+  pandalId  String
+  pandal    Pandal   @relation(fields: [pandalId], references: [id], onDelete: Cascade)
+  url       String
+  caption   String?
+  createdAt DateTime @default(now())
+}
+
+// Crowd-sourced, time-decayed. We don't average all-time — the API layer
+// weights recent reports much higher than old ones (see crowdService).
+model CrowdReport {
+  id         String     @id @default(cuid())
+  pandalId   String
+  pandal     Pandal     @relation(fields: [pandalId], references: [id], onDelete: Cascade)
+  level      CrowdLevel
+  reportedAt DateTime   @default(now())
+  // no userId required — anonymous reporting keeps friction near zero,
+  // rate-limit by IP/session at the API layer instead
+
+  @@index([pandalId, reportedAt])
+}
+
+model Route {
+  id        String      @id @default(cuid())
+  sessionId String      // anonymous session token stored client-side; no login required for MVP
+  name      String?     // "My Saptami Route"
+  stops     RouteStop[]
+  createdAt DateTime    @default(now())
+}
+
+// order = position in the optimized route (0-indexed)
+model RouteStop {
+  id       String  @id @default(cuid())
+  routeId  String
+  route    Route   @relation(fields: [routeId], references: [id], onDelete: Cascade)
+  pandalId String
+  pandal   Pandal  @relation(fields: [pandalId], references: [id])
+  order    Int
+
+  @@unique([routeId, pandalId])
+}
